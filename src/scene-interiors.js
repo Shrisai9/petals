@@ -2,6 +2,15 @@ import * as THREE from 'three';
 
 const TYPE_COLORS = { '1BHK': 0x7da4b5, '1.5BHK': 0xc8b288, '2BHK': 0xc48f70, '3BHK': 0x7ea08c };
 
+// Each BHK gets its own material story: cool airy compact, warm terracotta,
+// greige sage family, and a deep walnut penthouse.
+const BHK_PALETTES = {
+  '1BHK': { floor: 0xd9c6a5, wall: 0xf7f2e9, ceiling: 0xfdfbf5, sofa: 0x74879a, bed: 0xe9dfcf, wood: 0x8a6846, kitchen: 0x6d7b72, stone: 0xdad4c8, rug: 0x9c5b46, accent: 0xb99f6d },
+  '1.5BHK': { floor: 0xcfb18a, wall: 0xf6ecdd, ceiling: 0xfbf6ee, sofa: 0x9a7a5c, bed: 0xe6d8c4, wood: 0x74553a, kitchen: 0x85745e, stone: 0xd6cec0, rug: 0xa8664a, accent: 0xc7a878 },
+  '2BHK': { floor: 0xc9b291, wall: 0xf2eee6, ceiling: 0xf9f6f0, sofa: 0x8e8268, bed: 0xe4ddcf, wood: 0x6f563c, kitchen: 0x7d7a6a, stone: 0xd8d3c8, rug: 0x8f5b48, accent: 0xb9a582 },
+  '3BHK': { floor: 0xb99a72, wall: 0xefe9dd, ceiling: 0xf7f3ea, sofa: 0x6b6157, bed: 0xd9cdb9, wood: 0x4f3b29, kitchen: 0x555a56, stone: 0xcfc8ba, rug: 0x7a3f33, accent: 0xa98b5f },
+};
+
 function furnishUnit(plate, cx, cz, w, d, dirZ, type, plateMats, addBox, slabMat, railMat) {
   const wh = 1.28;
   const wt = 0.14;
@@ -63,7 +72,7 @@ function furnishUnit(plate, cx, cz, w, d, dirZ, type, plateMats, addBox, slabMat
   addBox(plate, 0.45, 0.35, 0.45, plateMats.wood, cx + 0.5, 0.44, balZ);
 }
 
-export function buildPlate(world, floorNo, { state, mat, FH, addBox, makeLabel }) {
+export function buildPlate(world, floorNo, { state, mat, FH, addBox, makeLabel, applyPbr = () => {} }) {
   const plate = world.plate;
   plate.traverse((o) => {
     if (o.isMesh) {
@@ -94,6 +103,11 @@ export function buildPlate(world, floorNo, { state, mat, FH, addBox, makeLabel }
     metal: new THREE.MeshStandardMaterial({ color: 0x98a2a8, metalness: 0.7, roughness: 0.3 }),
     bath: new THREE.MeshStandardMaterial({ color: 0xb7c9cf, roughness: 0.42 }),
   };
+  applyPbr(plateMats.wall, 'concrete', 2);
+  applyPbr(plateMats.wood, 'oak', 2);
+  applyPbr(plateMats.sofa, 'fabric', 2);
+  applyPbr(plateMats.bed, 'fabric', 2);
+  applyPbr(plateMats.bath, 'marble', 2);
 
   // Symmetrical H-Shape Petals Structural Slab
   addBox(plate, 11.4, 0.24, 15.2, mat.slab, 0, 0.12, 0);
@@ -205,11 +219,12 @@ function buildMinimapSvg(bhkType, hw, hd, balcCx, balcW, balcD) {
   </svg>`;
 }
 
-export function buildInterior(world, { WALL_H, addBox, openRoomModal }, bhkType = '2BHK') {
+export function buildInterior(world, { WALL_H, addBox, openRoomModal, applyPbr = () => {}, models = {} }, bhkType = '2BHK') {
   const cfg = BHK_META[bhkType] || BHK_META['2BHK'];
+  const palette = BHK_PALETTES[bhkType] || BHK_PALETTES['2BHK'];
   if (world.interior) {
     world.interior.traverse((o) => {
-      if (o.isMesh) {
+      if (o.isMesh && !o.userData.sharedAsset) {
         o.geometry.dispose();
         if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
         else o.material?.dispose();
@@ -235,16 +250,16 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal }, bhkType 
   world.interiorAmbient = interiorAmbient;
 
   const themeMats = {
-    floor: new THREE.MeshStandardMaterial({ color: 0xcab18d, roughness: 0.58 }),
-    wall: new THREE.MeshStandardMaterial({ color: 0xf4eee3, roughness: 0.9 }),
-    ceiling: new THREE.MeshStandardMaterial({ color: 0xfbf8f2, roughness: 0.95 }),
-    sofa: new THREE.MeshStandardMaterial({ color: 0x9b8063, roughness: 0.82 }),
-    bed: new THREE.MeshStandardMaterial({ color: 0xe6dccb, roughness: 0.85 }),
-    wood: new THREE.MeshStandardMaterial({ color: 0x7a5b3e, roughness: 0.65 }),
-    kitchen: new THREE.MeshStandardMaterial({ color: 0x8e7d67, roughness: 0.52 }),
-    stone: new THREE.MeshStandardMaterial({ color: 0xded9cf, roughness: 0.42 }),
-    rug: new THREE.MeshStandardMaterial({ color: 0xb26549, roughness: 0.95 }),
-    accent: new THREE.MeshStandardMaterial({ color: 0xc9a97a, roughness: 0.55 }),
+    floor: new THREE.MeshStandardMaterial({ color: palette.floor, roughness: 0.58 }),
+    wall: new THREE.MeshStandardMaterial({ color: palette.wall, roughness: 0.9 }),
+    ceiling: new THREE.MeshStandardMaterial({ color: palette.ceiling, roughness: 0.95 }),
+    sofa: new THREE.MeshStandardMaterial({ color: palette.sofa, roughness: 0.82 }),
+    bed: new THREE.MeshStandardMaterial({ color: palette.bed, roughness: 0.85 }),
+    wood: new THREE.MeshStandardMaterial({ color: palette.wood, roughness: 0.65 }),
+    kitchen: new THREE.MeshStandardMaterial({ color: palette.kitchen, roughness: 0.52 }),
+    stone: new THREE.MeshStandardMaterial({ color: palette.stone, roughness: 0.42 }),
+    rug: new THREE.MeshStandardMaterial({ color: palette.rug, roughness: 0.95 }),
+    accent: new THREE.MeshStandardMaterial({ color: palette.accent, roughness: 0.55 }),
     metal: new THREE.MeshStandardMaterial({ color: 0xa4acb2, metalness: 0.72, roughness: 0.3 }),
     glass: new THREE.MeshStandardMaterial({ color: 0xc4e0e8, transparent: true, opacity: 0.24, roughness: 0.06, metalness: 0.25 }),
     screen: new THREE.MeshStandardMaterial({ color: 0x16222c, emissive: 0x2c4b66, emissiveIntensity: 0.65, roughness: 0.2 }),
@@ -252,6 +267,30 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal }, bhkType 
     leaf: new THREE.MeshStandardMaterial({ color: 0x4f7840, roughness: 0.88 }),
   };
   world.themeMats = themeMats;
+
+  // PBR surfaces per material role (falls back to plain colour if textures are absent).
+  applyPbr(themeMats.floor, 'oak', 3);
+  applyPbr(themeMats.wall, 'marble', 2);
+  applyPbr(themeMats.sofa, 'fabric', 2);
+  applyPbr(themeMats.bed, 'fabric', 2);
+  applyPbr(themeMats.wood, 'oak', 2);
+  applyPbr(themeMats.kitchen, 'marble', 1.5);
+  applyPbr(themeMats.stone, 'marble', 2);
+  applyPbr(themeMats.rug, 'fabric', 3);
+
+  // Cached GLB furniture is cloned per flat; missing assets keep the box fallback.
+  const placeModel = (role, x, z, ry = 0, width = 1.2, y = 0) => {
+    const src = models[role];
+    if (!src || !src.userData.size) return false;
+    const clone = src.clone(true);
+    clone.traverse((o) => { if (o.isMesh) o.userData.sharedAsset = true; });
+    const scale = width / Math.max(0.001, src.userData.size.x);
+    clone.scale.setScalar(scale);
+    clone.position.set(x, y, z);
+    clone.rotation.y = ry;
+    interior.add(clone);
+    return true;
+  };
 
   const hw = cfg.W / 2;
   const hd = cfg.D / 2;
@@ -351,12 +390,14 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal }, bhkType 
   const tvX = bhkType === '1.5BHK' ? -1.4 : bhkType === '1BHK' ? -0.4 : 0.8;
   const northZ = -hd;
   const sofaW = bhkType === '1BHK' ? 2.1 : bhkType === '3BHK' ? 3.4 : 2.8;
-  furn(sofaW, 0.4, 0.92, themeMats.sofa, tvX, 0.2, northZ + 1.15);
-  furn(sofaW, 0.5, 0.24, themeMats.sofa, tvX, 0.5, northZ + 0.72);
-  furn(0.24, 0.54, 0.92, themeMats.sofa, tvX - sofaW / 2 + 0.12, 0.27, northZ + 1.15);
-  furn(0.24, 0.54, 0.92, themeMats.sofa, tvX + sofaW / 2 - 0.12, 0.27, northZ + 1.15);
-  furn(0.45, 0.28, 0.18, themeMats.accent, tvX - 0.6, 0.48, northZ + 0.95, 0.2);
-  furn(0.45, 0.28, 0.18, themeMats.accent, tvX + 0.6, 0.48, northZ + 0.95, -0.2);
+  if (!placeModel('sofa', tvX, northZ + 1.55, Math.PI, sofaW * 1.2)) {
+    furn(sofaW, 0.4, 0.92, themeMats.sofa, tvX, 0.2, northZ + 1.15);
+    furn(sofaW, 0.5, 0.24, themeMats.sofa, tvX, 0.5, northZ + 0.72);
+    furn(0.24, 0.54, 0.92, themeMats.sofa, tvX - sofaW / 2 + 0.12, 0.27, northZ + 1.15);
+    furn(0.24, 0.54, 0.92, themeMats.sofa, tvX + sofaW / 2 - 0.12, 0.27, northZ + 1.15);
+  }
+  furn(0.45, 0.28, 0.18, themeMats.accent, tvX - 0.6, 0.48, northZ + 1.35, 0.2);
+  furn(0.45, 0.28, 0.18, themeMats.accent, tvX + 0.6, 0.48, northZ + 1.35, -0.2);
   furn(1.4, 0.34, 0.8, themeMats.stone, tvX, 0.17, northZ + 2.55);
   furn(2.3, 0.42, 0.36, themeMats.wood, tvX, 0.21, northZ + 0.24);
   for (let i = 0; i < 14; i++) {
@@ -370,6 +411,7 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal }, bhkType 
   const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.32, 16), themeMats.lamp);
   shade.position.set(tvX - sofaW / 2 - 0.35, 1.62, northZ + 0.9);
   interior.add(shade);
+  placeModel('lamp', tvX - sofaW / 2 - 1.0, northZ + 1.5, 0, 0.55);
   furn(1.25, 0.85, 0.04, themeMats.wood, tvX + sofaW / 2 + 0.8, 1.55, northZ + 0.1);
   furn(1.08, 0.68, 0.05, themeMats.rug, tvX + sofaW / 2 + 0.8, 1.55, northZ + 0.12);
 
@@ -397,6 +439,7 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal }, bhkType 
     for (const [dx, dz] of [[-0.85, 0], [0.85, 0], [0, -0.62], [0, 0.62]]) {
       furn(0.4, 0.44, 0.4, themeMats.sofa, dinX + dx, 0.22, -2.2 + dz);
     }
+    placeModel('dining', dinX - 1.05, -2.2, Math.PI / 2, 0.55);
   }
 
   // Modular Kitchen (Mirrored to East in 1.5BHK, West in 2BHK/3BHK, Island in 3BHK)
@@ -414,8 +457,10 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal }, bhkType 
   // Master Bedroom (South-West)
   const mbX = -hw + 2.0;
   const mbZ = hd - 1.9;
-  furn(1.85, 0.48, 2.1, themeMats.bed, mbX, 0.24, mbZ);
-  furn(1.95, 1.12, 0.16, themeMats.wood, mbX, 0.56, hd - 0.62);
+  if (!placeModel('bed', mbX, mbZ + 0.35, 0, 2.2)) {
+    furn(1.85, 0.48, 2.1, themeMats.bed, mbX, 0.24, mbZ);
+    furn(1.95, 1.12, 0.16, themeMats.wood, mbX, 0.56, hd - 0.62);
+  }
   furn(0.65, 0.12, 0.36, themeMats.ceiling, mbX - 0.45, 0.53, hd - 1.0);
   furn(0.65, 0.12, 0.36, themeMats.ceiling, mbX + 0.45, 0.53, hd - 1.0);
   furn(0.48, 0.5, 0.48, themeMats.wood, mbX - 1.25, 0.25, mbZ);
@@ -448,7 +493,9 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal }, bhkType 
   furn(0.62, 0.45, 0.62, themeMats.wood, balcCx + 1.1, 0.22, hd + cfg.balcD * 0.55);
   furn(0.62, 0.45, 0.62, themeMats.wood, balcCx - 0.9, 0.22, hd + cfg.balcD * 0.55);
   furn(0.46, 0.45, 0.46, themeMats.accent, balcCx - cfg.balcW * 0.38, 0.22, hd + cfg.balcD * 0.65);
-  furn(0.58, 0.9, 0.58, themeMats.leaf, balcCx - cfg.balcW * 0.38, 0.9, hd + cfg.balcD * 0.65);
+  if (!placeModel('plant', balcCx - cfg.balcW * 0.38, hd + cfg.balcD * 0.65, 0, 0.7)) {
+    furn(0.58, 0.9, 0.58, themeMats.leaf, balcCx - cfg.balcW * 0.38, 0.9, hd + cfg.balcD * 0.65);
+  }
 
   // 3BHK Formed Terrace Pergola
   if (bhkType === '3BHK') {

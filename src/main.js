@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import {
+  EffectComposer, EffectPass, RenderPass, BloomEffect, SMAAEffect, ToneMappingEffect, ToneMappingMode,
+} from 'postprocessing';
+import { N8AOPostPass } from 'n8ao';
 import { buildGrounds, buildTower, updateCars, updateSiteNight } from './scene-site.js';
 import { buildPlate, buildInterior } from './scene-interiors.js';
 import './style.css';
@@ -12,6 +18,11 @@ const PHONE_LOCAL = '85579 17777';
 const $ = (sel) => document.querySelector(sel);
 const lerp = THREE.MathUtils.lerp;
 const clamp = THREE.MathUtils.clamp;
+
+// Phones and small/coarse-pointer screens take the lightweight render path:
+// no N8AO pass, no bloom, cheaper pixel ratio, so they stay near 60 FPS.
+const LOW_POWER = typeof window !== 'undefined' &&
+  (window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 720);
 
 const state = {
   units: [],
@@ -37,12 +48,17 @@ async function init() {
   state.floors = data.floors;
   state.project = data.project;
 
+  // CC0 Poly Haven assets are local files under public/; both loaders fall back
+  // cleanly (plain PBR materials / box furniture) if a file is missing.
+  await Promise.all([loadPbrAssets(), loadFurnitureModels()]);
   createMaterials();
   const world = createWorld();
+  document.documentElement.dataset.renderPath = LOW_POWER ? 'fast' : 'full';
+  document.documentElement.dataset.postfx = world.composer ? 'n8ao+bloom+smaa+aces' : 'off';
   window.__world = world;
-  buildGrounds(world, mat, { addBox, makeSignTexture });
-  buildTower(world, mat, { FH, FLOOR_COUNT, Parts, addBox });
-  buildInterior(world, { WALL_H, addBox, openRoomModal });
+  buildGrounds(world, mat, { addBox, makeSignTexture, applyPbr });
+  buildTower(world, mat, { FH, FLOOR_COUNT, Parts, addBox, applyPbr });
+  buildInterior(world, { WALL_H, addBox, openRoomModal, applyPbr, models: FURNITURE });
   setupUI(world);
   applyTimeOfDay(state.time);
   setMode('tower', { immediate: true });
@@ -58,11 +74,12 @@ async function init() {
 
 function createWorld() {
   const canvas = $('#scene');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW_POWER, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, LOW_POWER ? 1.25 : 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  // Desktop tone maps inside the post-processing chain; the fast path keeps three's own.
+  renderer.toneMapping = LOW_POWER ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -70,6 +87,16 @@ function createWorld() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xd9ecf3);
   scene.fog = new THREE.Fog(0xd9ecf3, 110, 380);
+
+  // HDRI-style image based lighting for glass/metal reflections and soft contact light.
+  try {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+  } catch (e) {
+    console.warn('[PETALS] Environment map unavailable:', e);
+  }
 
   const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 900);
   camera.position.set(52, 40, 64);
@@ -103,10 +130,120 @@ function createWorld() {
   scene.add(sun);
   scene.add(sun.target);
 
-  return { canvas, renderer, scene, camera, controls, hemi, sun };
+  const world = { canvas, renderer, scene, camera, controls, hemi, sun, lowPower: LOW_POWER };
+  if (!LOW_POWER) createComposer(world);
+  return world;
+}
+
+// Desktop pipeline: N8AO contact shadows -> bloom -> ACES tone mapping -> SMAA.
+// The mobile fast path skips all of this and renders straight to the canvas.
+function createComposer(world) {
+  const { renderer, scene, camera } = world;
+  const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
+  composer.addPass(new RenderPass(scene, camera));
+
+  const n8ao = new N8AOPostPass(scene, camera, renderer.domElement.width, renderer.domElement.height);
+  n8ao.configuration.aoRadius = 2.4;
+  n8ao.configuration.distanceFalloff = 1.0;
+  n8ao.configuration.intensity = 2.0;
+  n8ao.configuration.halfRes = true;
+  n8ao.setQualityMode('Medium');
+  composer.addPass(n8ao);
+
+  const bloom = new BloomEffect({
+    intensity: 0.42,
+    luminanceThreshold: 0.82,
+    luminanceSmoothing: 0.22,
+    mipmapBlur: true,
+  });
+  const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
+  const smaa = new SMAAEffect();
+  composer.addPass(new EffectPass(camera, bloom, tone, smaa));
+
+  world.composer = composer;
+  world.n8ao = n8ao;
+  return composer;
 }
 
 const mat = {};
+
+/* ------------------------------------------------------------------ */
+/* CC0 PBR textures & furniture models (Poly Haven, see scripts/fetch-assets.mjs) */
+/* ------------------------------------------------------------------ */
+
+const PBR = {};
+const FURNITURE = {};
+const PBR_ROLES = ['marble', 'oak', 'fabric', 'concrete', 'asphalt', 'paving', 'grass'];
+const MODEL_ROLES = ['sofa', 'bed', 'dining', 'lamp', 'plant'];
+const texLoader = new THREE.TextureLoader();
+
+async function loadPbrAssets() {
+  const load = (url, srgb) => new Promise((resolve) => {
+    texLoader.load(url, (t) => {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.anisotropy = 4;
+      resolve(t);
+    }, undefined, () => resolve(null));
+  });
+  await Promise.all(PBR_ROLES.map(async (role) => {
+    const base = `${BASE}textures/${role}/`;
+    const [map, normalMap, roughnessMap] = await Promise.all([
+      load(`${base}color.jpg`, true),
+      load(`${base}normal.jpg`, false),
+      load(`${base}roughness.jpg`, false),
+    ]);
+    PBR[role] = { map, normalMap, roughnessMap };
+  }));
+}
+
+// Clones share the decoded image, so each material can use its own repeat.
+function applyPbr(target, role, repeat = 1) {
+  const set = PBR[role];
+  if (!target || !set || !set.map) return target;
+  const take = (tex, srgb) => {
+    if (!tex) return null;
+    const t = tex.clone();
+    t.repeat.set(repeat, repeat);
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.needsUpdate = true;
+    return t;
+  };
+  target.map = take(set.map, true);
+  target.normalMap = take(set.normalMap, false);
+  target.roughnessMap = take(set.roughnessMap, false);
+  target.needsUpdate = true;
+  return target;
+}
+
+async function loadFurnitureModels() {
+  const loader = new GLTFLoader();
+  await Promise.all(MODEL_ROLES.map(async (role) => {
+    try {
+      const gltf = await loader.loadAsync(`${BASE}models/${role}.glb`);
+      const root = gltf.scene;
+      root.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+      const box = new THREE.Box3().setFromObject(root);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      root.position.set(-center.x, -box.min.y, -center.z);
+      const wrapper = new THREE.Group();
+      wrapper.add(root);
+      wrapper.userData.size = size;
+      FURNITURE[role] = wrapper;
+    } catch (e) {
+      console.warn(`[PETALS] Furniture model "${role}" unavailable, using PBR fallback mesh.`);
+      FURNITURE[role] = null;
+    }
+  }));
+}
 
 function createMaterials() {
   mat.sand = new THREE.MeshStandardMaterial({ color: 0xd8a06a, roughness: 0.78 });
@@ -142,6 +279,18 @@ function createMaterials() {
   mat.gate = new THREE.MeshStandardMaterial({ color: 0x2b2d31, roughness: 0.55, metalness: 0.35 });
   mat.distant = new THREE.MeshStandardMaterial({ color: 0x96958e, roughness: 0.95 });
   mat.hill = new THREE.MeshStandardMaterial({ color: 0x687559, roughness: 1 });
+
+  // Real CC0 PBR surfaces (color + normal + roughness) on the site's key materials.
+  applyPbr(mat.ground, 'grass', 46);
+  applyPbr(mat.lawn, 'grass', 14);
+  applyPbr(mat.asphalt, 'asphalt', 8);
+  applyPbr(mat.paving, 'paving', 8);
+  applyPbr(mat.sand, 'marble', 2);
+  applyPbr(mat.sandDark, 'marble', 2);
+  applyPbr(mat.slab, 'concrete', 3);
+  applyPbr(mat.wallWhite, 'concrete', 2);
+  applyPbr(mat.planter, 'concrete', 2);
+  applyPbr(mat.curb, 'concrete', 1);
 }
 
 /* ------------------------------------------------------------------ */
@@ -281,7 +430,7 @@ function setupUI(world) {
     floorSelect.blur();
     if (state.mode !== 'cutaway') setMode('cutaway');
     else {
-      buildPlate(world, state.selectedFloor);
+      buildPlate(world, state.selectedFloor, { state, mat, FH, addBox, makeLabel, applyPbr });
       updateFloorPanel(world);
       flyTo(world, cutawayCam(world), cutawayTarget(world));
     }
@@ -341,6 +490,7 @@ function setupUI(world) {
     world.camera.aspect = window.innerWidth / window.innerHeight;
     world.camera.updateProjectionMatrix();
     world.renderer.setSize(window.innerWidth, window.innerHeight);
+    if (world.composer) world.composer.setSize(window.innerWidth, window.innerHeight);
   });
 }
 
@@ -560,7 +710,7 @@ function setMode(mode, { immediate = false } = {}) {
       g.scale.setScalar(1);
       g.visible = immediate ? g.userData.floor < state.selectedFloor : true;
     }
-    buildPlate(world, state.selectedFloor, { state, mat, FH, addBox, makeLabel });
+    buildPlate(world, state.selectedFloor, { state, mat, FH, addBox, makeLabel, applyPbr });
     world.plate.position.z = 6;
     updateFloorPanel(world);
     if (immediate) {
@@ -907,7 +1057,7 @@ function updateWalk(world, dt) {
 }
 
 function selectBhkLayout(world, bhkType) {
-  buildInterior(world, { WALL_H, addBox, openRoomModal }, bhkType);
+  buildInterior(world, { WALL_H, addBox, openRoomModal, applyPbr, models: FURNITURE }, bhkType);
   for (const b of document.querySelectorAll('#bhkSwitcher [data-bhk]')) {
     b.classList.toggle('active', b.dataset.bhk === bhkType);
   }
@@ -1052,7 +1202,8 @@ function animate(world) {
       world.controls.update();
     }
     if (state.mode === 'walk') updateWalk(world, dt);
-    world.renderer.render(world.scene, world.camera);
+    if (world.composer) world.composer.render(dt);
+    else world.renderer.render(world.scene, world.camera);
   };
   loop();
 }

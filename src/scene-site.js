@@ -242,7 +242,7 @@ function createCar(bodyColor, isSUV = false, dir = 1) {
 /* Signature Clubhouse & Amphitheater (from Dev/WhatsApp 9.06.01 PM)  */
 /* ------------------------------------------------------------------ */
 
-function buildClubhouseAndAmphitheater(parent, world, mat, addBox, cx, cz) {
+function buildClubhouseAndAmphitheater(parent, world, mat, addBox, cx, cz, applyPbr = () => {}) {
   const club = new THREE.Group();
   club.name = 'clubhouse';
   club.position.set(cx, 0, cz);
@@ -271,6 +271,12 @@ function buildClubhouseAndAmphitheater(parent, world, mat, addBox, cx, cz) {
     depthWrite: false,
   });
   const stonePlanterMat = new THREE.MeshStandardMaterial({ color: 0x8d8f92, roughness: 0.9 });
+
+  // Real CC0 PBR surfaces on the clubhouse finishes.
+  applyPbr(woodMat, 'oak', 2);
+  applyPbr(concreteGreyMat, 'concrete', 3);
+  applyPbr(stonePlanterMat, 'concrete', 2);
+  applyPbr(whiteFasciaMat, 'concrete', 2);
 
   // Raised stone plinth & front apron
   addBox(club, 19.6, 0.45, 16.5, stonePlanterMat, 0, 0.225, 0);
@@ -390,6 +396,7 @@ function buildClubhouseAndAmphitheater(parent, world, mat, addBox, cx, cz) {
 export function buildGrounds(world, mat, opts = {}) {
   const addBox = opts.addBox || defaultAddBox;
   const makeSignTexture = opts.makeSignTexture || defaultMakeSignTexture;
+  const applyPbr = opts.applyPbr || (() => {});
 
   const g = new THREE.Group();
   g.name = 'grounds';
@@ -401,6 +408,9 @@ export function buildGrounds(world, mat, opts = {}) {
   const concreteRoadMat = new THREE.MeshStandardMaterial({ color: 0xc2bfb7, roughness: 0.9 });
   const earthPlotMat = new THREE.MeshStandardMaterial({ color: 0x7b654c, roughness: 0.96 });
   const dividerMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd3, roughness: 0.85 });
+  applyPbr(concreteRoadMat, 'concrete', 8);
+  applyPbr(earthPlotMat, 'concrete', 4);
+  applyPbr(dividerMat, 'concrete', 2);
 
   // Base terrain
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(540, 540), mat.ground);
@@ -475,7 +485,7 @@ export function buildGrounds(world, mat, opts = {}) {
   // ------------------------------------------------------------------
   // 5. Clubhouse & Amphitheater (moved to NE Open Space per layout)
   // ------------------------------------------------------------------
-  buildClubhouseAndAmphitheater(g, world, mat, addBox, 14.5, -51);
+  buildClubhouseAndAmphitheater(g, world, mat, addBox, 14.5, -51, applyPbr);
 
   // ------------------------------------------------------------------
   // 6. Amenity Park & Sit-outs (SW Plot 977.03 SQ.M, West of Plot 20)
