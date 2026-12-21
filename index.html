@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>PETALS · The Luxurious Residency · Interactive 3D</title>
+    <meta
+      name="description"
+      content="Explore PETALS by DEV Properties in interactive 3D: 12 floors, 139 residences, floor plans and walkable apartments. Shirwal, Maharashtra. MahaRERA PR1300002501792."
+    />
+    <meta name="theme-color" content="#171512" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  </head>
+  <body>
+    <div id="loader" role="status" aria-live="polite">
+      <div class="loader-mark">PETALS</div>
+      <div class="loader-sub">The Luxurious Residency</div>
+      <div class="loader-bar"><span></span></div>
+      <div class="loader-note">Preparing the 3D residences…</div>
+    </div>
+
+    <canvas id="scene" aria-label="Interactive 3D view of PETALS"></canvas>
+    <div id="tooltip" class="tooltip" hidden></div>
+
+    <header id="topbar">
+      <button class="brand" id="brand" type="button" aria-label="Back to tower">
+        <span class="brand-name">PETALS</span>
+        <span class="brand-sub">The Luxurious Residency</span>
+      </button>
+      <nav id="mainNav" aria-label="Sections">
+        <button type="button" data-nav="residences" class="active">RESIDENCES</button>
+        <button type="button" data-nav="amenities">AMENITIES</button>
+        <button type="button" data-nav="arrival">ARRIVAL</button>
+      </nav>
+      <div class="top-tools" id="topTools">
+        <label class="floor-picker" id="floorPicker">
+          <span>FLOOR</span>
+          <select id="floorSelect" aria-label="Select floor"></select>
+        </label>
+        <div class="mode-tabs" role="tablist" aria-label="Residence view">
+          <button type="button" id="btnTower" class="chip active">Tower</button>
+          <button type="button" id="btnCutaway" class="chip">Floor Plan</button>
+          <button type="button" id="btnWalk" class="chip">Walk Inside</button>
+        </div>
+      </div>
+    </header>
+
+    <div id="sunHud" class="hud sun-hud">
+      <span id="sunLabel" class="sun-label">Golden Hour</span>
+      <input id="sunSlider" type="range" min="0" max="100" value="60" aria-label="Time of day" />
+      <div class="sun-ticks"><span>Morning</span><span>Golden Hour</span><span>Night</span></div>
+    </div>
+
+    <div id="towerHint" class="hint">Drag to orbit · scroll to zoom · hover a floor · click to open its plan</div>
+
+    <section id="floorPanel" class="panel floor-panel" hidden aria-label="Floor details">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow">LEVEL <span id="floorTitleNo">01</span></div>
+          <h2 id="floorTitle">Floor 1</h2>
+          <p id="floorMeta" class="muted"></p>
+        </div>
+        <div id="compass" class="compass" aria-label="Compass: North is up">
+          <span class="c-n">N</span><span class="c-e">E</span><span class="c-s">S</span><span class="c-w">W</span>
+          <div class="needle"></div>
+        </div>
+      </div>
+      <div id="flatGrid" class="flat-grid"></div>
+      <div class="panel-foot">
+        <button type="button" id="btnBackTower" class="ghost">Back to Tower</button>
+        <a id="floorWhatsApp" class="primary" target="_blank" rel="noopener">Book a Viewing</a>
+      </div>
+    </section>
+
+    <div id="flatModal" class="modal" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="flatModalTitle">
+        <button class="modal-close" id="flatModalClose" type="button" aria-label="Close">×</button>
+        <div class="eyebrow">RESIDENCE <span id="flatModalNo"></span></div>
+        <h2 id="flatModalTitle"></h2>
+        <dl id="flatModalSpecs" class="spec-list"></dl>
+        <div class="modal-actions">
+          <button type="button" id="flatWalkBtn" class="ghost">Walk Inside</button>
+          <a id="flatWhatsApp" class="primary" target="_blank" rel="noopener">Book a Viewing on WhatsApp</a>
+          <a href="tel:+918557917777" class="ghost">Call 85579 17777</a>
+        </div>
+      </div>
+    </div>
+
+    <aside id="amenitiesPanel" class="panel amenities-panel" hidden aria-label="Amenities">
+      <button class="modal-close" id="amenitiesClose" type="button" aria-label="Close">×</button>
+      <div class="eyebrow">AMENITIES</div>
+      <h2>Built for the way you live</h2>
+      <p class="muted">
+        At Petals your living space extends far beyond your front door — indoor lounges, play courts and
+        open-air pockets designed to bring people together.
+      </p>
+      <div id="amenitiesBody" class="amenities-body"></div>
+    </aside>
+
+    <aside id="arrivalCard" class="panel arrival-card" hidden aria-label="Arrival">
+      <div class="eyebrow">ARRIVAL</div>
+      <h2>A comforting arrival, every day</h2>
+      <p class="muted">
+        Thoughtfully illuminated and set within a serene environment, the entrance gate at PETALS creates a
+        sense of warmth, safety and quiet sophistication.
+      </p>
+      <div class="arrival-media">
+        <img src="./images/page05-entrance-gate.png" alt="Entrance gate at PETALS" loading="lazy" />
+        <img src="./images/page07-evening.png" alt="PETALS in the evening light" loading="lazy" />
+      </div>
+      <dl class="spec-list compact">
+        <div><dt>Site</dt><dd>G. No. 347, Vardan Park, Fulmala, Shirwal, Tal.- Khandala, Dist. Satara 412801</dd></div>
+        <div><dt>MahaRERA</dt><dd>PR1300002501792</dd></div>
+        <div><dt>Sales</dt><dd>85579 17777 · 79725 62504</dd></div>
+      </dl>
+      <div class="modal-actions">
+        <a class="primary" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=Petals+Residency+Vardan+Park+Shirwal+Satara">Directions</a>
+        <a class="ghost" target="_blank" rel="noopener" href="https://maharera.maharashtra.gov.in">MahaRERA info</a>
+      </div>
+    </aside>
+
+    <div id="walkHud" class="walk-hud" hidden>
+      <div class="walk-top">
+        <button id="btnExitWalk" class="chip" type="button">Exit</button>
+        <div class="bhk-switcher" id="bhkSwitcher" role="group" aria-label="Select BHK layout">
+          <button class="chip" type="button" data-bhk="1BHK">1 BHK</button>
+          <button class="chip" type="button" data-bhk="1.5BHK">1.5 BHK</button>
+          <button class="chip active" type="button" data-bhk="2BHK">2 BHK</button>
+          <button class="chip" type="button" data-bhk="3BHK">3 BHK</button>
+        </div>
+        <button id="btnTheme" class="chip" type="button">Try different interior</button>
+        <button id="btnLockCursor" class="chip" type="button">Cursor Look</button>
+      </div>
+      <div class="walk-room-badge" id="walkRoomBadge">
+        <div class="eyebrow" id="walkUnitTag">2BHK WALKTHROUGH</div>
+        <div class="walk-room-name" id="walkRoomName">Living &amp; Dining</div>
+      </div>
+      <div class="walk-minimap" id="walkMinimap" aria-label="2D floor plan minimap">
+        <svg viewBox="-7.2 -5.6 14.4 12.8" width="144" height="128">
+          <rect x="-6.6" y="-5" width="13.2" height="10" fill="rgba(255,255,255,0.08)" stroke="rgba(217,199,165,0.55)" stroke-width="0.18" />
+          <rect x="-1.4" y="5" width="4.8" height="1.95" fill="rgba(255,255,255,0.05)" stroke="rgba(217,199,165,0.45)" stroke-width="0.14" />
+          <line x1="-3" y1="-5" x2="-3" y2="1" stroke="rgba(217,199,165,0.45)" stroke-width="0.15" />
+          <line x1="-6.6" y1="1" x2="4.6" y2="1" stroke="rgba(217,199,165,0.45)" stroke-width="0.15" />
+          <line x1="-2.2" y1="1" x2="-2.2" y2="5" stroke="rgba(217,199,165,0.45)" stroke-width="0.15" />
+          <line x1="1.4" y1="1" x2="1.4" y2="5" stroke="rgba(217,199,165,0.45)" stroke-width="0.15" />
+          <line x1="4.2" y1="1" x2="4.2" y2="5" stroke="rgba(217,199,165,0.45)" stroke-width="0.15" />
+          <circle id="minimapDot" cx="2.4" cy="0.2" r="0.42" fill="#e5b869" stroke="#171512" stroke-width="0.14" />
+        </svg>
+      </div>
+      <div class="walk-rooms-bar" id="walkRoomsBar">
+        <button class="chip" type="button" data-jump="living">Living</button>
+        <button class="chip" type="button" data-jump="kitchen">Kitchen</button>
+        <button class="chip" type="button" data-jump="master">Master</button>
+        <button class="chip" type="button" data-jump="balcony">Balcony</button>
+      </div>
+      <div class="walk-hint" id="walkHint">WASD / arrows to walk · click &amp; drag (or Cursor Look) to turn</div>
+      <div id="joystick" class="joystick" aria-label="Movement joystick"><div class="joystick-knob"></div></div>
+    </div>
+
+    <div id="roomModal" class="modal" hidden>
+      <div class="modal-card room-card" role="dialog" aria-modal="true" aria-labelledby="roomModalTitle">
+        <button class="modal-close" id="roomModalClose" type="button" aria-label="Close">×</button>
+        <img id="roomModalImg" alt="" />
+        <div class="eyebrow">INSIDE THE RESIDENCE</div>
+        <h2 id="roomModalTitle"></h2>
+        <p id="roomModalDesc" class="muted"></p>
+      </div>
+    </div>
+
+    <div id="ctaBar" class="cta-bar">
+      <a id="ctaWhatsApp" class="cta wa" target="_blank" rel="noopener">
+        <span class="cta-strong">Book a Viewing</span>
+        <span class="cta-small">WhatsApp</span>
+      </a>
+      <a class="cta call" href="tel:+918557917777" aria-label="Call PETALS sales">
+        <span class="cta-strong">Call</span>
+        <span class="cta-small">85579 17777</span>
+      </a>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
