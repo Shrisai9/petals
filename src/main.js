@@ -85,7 +85,7 @@ async function init() {
 function createWorld() {
   const canvas = $('#scene');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW_POWER, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, LOW_POWER ? 1.2 : 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, LOW_POWER ? 1 : 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // The default fast path keeps three's own ACES tone mapping; the opt-in
@@ -94,6 +94,12 @@ function createWorld() {
   renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  if (LOW_POWER) {
+    // Phone GPUs: bake shadows once and only re-render them when the sun or the
+    // view changes, instead of every frame.
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+  }
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xd9ecf3);
@@ -457,6 +463,18 @@ function setupUI(world) {
     }
   });
 
+  const sheetToggle = $('#floorSheetToggle');
+  if (sheetToggle) {
+    sheetToggle.addEventListener('click', () => {
+      const panel = $('#floorPanel');
+      const expanded = panel.classList.toggle('expanded');
+      sheetToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      const count = state.units.filter((u) => u.floor === state.selectedFloor).length;
+      sheetToggle.textContent = expanded ? 'Minimize ▼' : `Show all ${count} flats ▲`;
+      sheetToggle.blur();
+    });
+  }
+
   $('#btnTower').addEventListener('click', () => setMode('tower'));
   $('#btnCutaway').addEventListener('click', () => setMode('cutaway'));
   $('#btnWalk').addEventListener('click', () => setMode('walk'));
@@ -591,8 +609,7 @@ function updateFloorPanel(world) {
   $('#floorMeta').textContent = `${floorUnits.length} residences · ${meta}${refuge ? ` · Refuge area at ${refuge}` : ''}`;
 
   const grid = $('#flatGrid');
-  grid.innerHTML = '';
-  for (const u of floorUnits) {
+  grid.innerHTML = '';  for (const u of floorUnits) {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'flat-card';
@@ -612,6 +629,12 @@ function updateFloorPanel(world) {
       <div class="fc-sub">Open refuge area · fire norms</div>
       <div class="fc-status">Not for sale</div>`;
     grid.appendChild(card);
+  }
+
+  const sheetToggle = $('#floorSheetToggle');
+  if (sheetToggle) {
+    const expanded = $('#floorPanel').classList.contains('expanded');
+    sheetToggle.textContent = expanded ? 'Minimize ▼' : `Show all ${floorUnits.length} flats ▲`;
   }
 
   $('#floorWhatsApp').href = waHref(`I am interested in Floor ${floorNo}.`);
@@ -745,6 +768,7 @@ function setMode(mode, { immediate = false } = {}) {
   } else if (mode === 'walk') {
     enterWalk(world);
   }
+  markShadowsDirty(world);
   updateCta();
 }
 
@@ -770,7 +794,10 @@ function cutawayCam(world) {
 function cutawayTarget(world) {
   const y = (state.selectedFloor - 1) * FH;
   const xOff = window.innerWidth > 900 ? 4.5 : 0;
-  return new THREE.Vector3(xOff, y + 1.0, 6);
+  // On phones/tablets the floor sheet covers the lower third, so aim slightly
+  // below the plate to keep it centred in the visible upper area.
+  const yOff = window.innerWidth <= 900 ? -3.6 : 0;
+  return new THREE.Vector3(xOff, y + 1.0 + yOff, 6);
 }
 
 /* ------------------------------------------------------------------ */
@@ -788,10 +815,15 @@ function flyTo(world, pos, target, dur = 1.15) {
   };
 }
 
+function markShadowsDirty(world) {
+  if (world && world.lowPower && world.renderer) world.renderer.shadowMap.needsUpdate = true;
+}
+
 function updateTween(world, dt) {
   const tw = world.tween;
   if (!tw) return;
-  tw.t += dt / tw.dur;
+  const step = Math.min(dt, 0.05);
+  tw.t += step / tw.dur;
   const p = Math.min(tw.t, 1);
   // Smootherstep: zero velocity and acceleration at both ends, so fly-ins glide.
   const k = p * p * p * (p * (p * 6 - 15) + 10);
@@ -804,7 +836,8 @@ function updateTween(world, dt) {
 function updateLiftAnim(world, dt) {
   const la = world.liftAnim;
   if (!la) return;
-  la.t += dt / la.dur;
+  const step = Math.min(dt, 0.05);
+  la.t += step / la.dur;
   const p = Math.min(la.t, 1);
   const ease = 1 - Math.pow(1 - p, 3);
   for (const g of world.floorGroups) {
@@ -913,6 +946,11 @@ function setupCanvasInputs(world) {
       return;
     }
     if (state.mode !== 'tower') {
+      $('#tooltip').hidden = true;
+      return;
+    }
+    // Touch has no hover: skip the raycast entirely while a finger drags.
+    if (e.pointerType === 'touch') {
       $('#tooltip').hidden = true;
       return;
     }
@@ -1225,6 +1263,7 @@ function applyTimeOfDay(t) {
   const az = THREE.MathUtils.degToRad(s.azim);
   const el = THREE.MathUtils.degToRad(s.elev);
   world.sun.position.set(Math.cos(el) * Math.sin(az) * 140, Math.sin(el) * 140, Math.cos(el) * Math.cos(az) * 140);
+  markShadowsDirty(world);
   if (mat.glass) mat.glass.emissiveIntensity = s.night * 1.6;
   updateSiteNight(world, s.night);
   for (const light of world.interiorLights) light.intensity = 2.1 * (0.85 + s.night * 0.45);

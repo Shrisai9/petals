@@ -67,6 +67,7 @@
           <div class="needle"></div>
         </div>
       </div>
+      <button type="button" id="floorSheetToggle" class="sheet-toggle" aria-expanded="false" aria-controls="flatGrid">Show all flats ▲</button>
       <div id="flatGrid" class="flat-grid"></div>
       <div class="panel-foot">
         <button type="button" id="btnBackTower" class="ghost">Back to Tower</button>
@@ -122,7 +123,7 @@
     </aside>
 
     <div id="walkHud" class="walk-hud" hidden>
-      <div class="walk-top">
+      <div class="walk-top" id="walkTop">
         <button id="btnExitWalk" class="chip" type="button">Exit</button>
         <div class="bhk-switcher" id="bhkSwitcher" role="group" aria-label="Select BHK layout">
           <button class="chip" type="button" data-bhk="1BHK">1 BHK</button>

@@ -37,6 +37,7 @@ html, body {
 }
 
 button { font: inherit; color: inherit; cursor: pointer; }
+button, a, .chip, .flat-card { touch-action: manipulation; }
 a { color: inherit; }
 
 h1, h2, h3, .brand-name, .loader-mark { font-family: Georgia, "Times New Roman", serif; font-weight: 600; }
@@ -564,23 +565,60 @@ body[data-mode="cutaway"] .cta-bar { display: none; }
 body[data-mode="walk"] #topbar { background: linear-gradient(to bottom, rgba(12, 11, 9, 0.86), rgba(12, 11, 9, 0)); }
 
 /* ---------- responsive ---------- */
+.sheet-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--sand);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+@media (pointer: coarse) {
+  .joystick { display: block; }
+}
+
 @media (max-width: 900px) {
-  #topbar { flex-wrap: wrap; gap: 10px 14px; padding: 12px 14px; }
-  #mainNav { order: 3; width: 100%; margin-left: 0; justify-content: center; gap: 2px; }
+  /* Topbar: brand + floor on row 1, view tabs on row 2, section links on row 3. */
+  #topbar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "brand floor" "modes modes" "nav nav";
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 14px 14px;
+  }
+  #brand { grid-area: brand; justify-self: start; }
+  .top-tools { display: contents; }
+  #floorPicker { grid-area: floor; justify-self: end; }
+  .mode-tabs { grid-area: modes; width: 100%; justify-content: center; }
+  .mode-tabs .chip { flex: 1; text-align: center; }
+  #mainNav { grid-area: nav; width: 100%; margin-left: 0; justify-content: center; gap: 2px; }
   #mainNav button { padding: 6px 10px; font-size: 10px; }
-  .top-tools { margin-left: auto; gap: 8px; }
   .brand-name { font-size: 18px; }
   .floor-picker span { display: none; }
+
+  /* Compact floor sheet so the 3D plate stays visible above it. */
   .floor-panel {
     top: auto;
     left: 12px;
     right: 12px;
     bottom: 12px;
     width: auto;
-    max-height: 56vh;
-    padding: 14px;
+    max-height: 34vh;
+    padding: 12px 14px;
     border-radius: 16px;
+    transition: max-height 0.25s ease;
   }
+  .floor-panel.expanded { max-height: 62vh; }
+  .sheet-toggle { display: flex; }
   .amenities-panel, .arrival-card {
     left: 12px;
     right: 12px;
@@ -590,21 +628,58 @@ body[data-mode="walk"] #topbar { background: linear-gradient(to bottom, rgba(12,
     max-height: 62vh;
     border-radius: 16px;
   }
-  .sun-hud { left: 12px; bottom: 12px; width: 190px; padding: 10px 12px 8px; }
+
+  .sun-hud { left: 12px; bottom: 12px; width: 170px; padding: 9px 11px 7px; }
   body[data-mode="walk"] .sun-hud { display: none; }
   .cta-bar { right: 12px; bottom: 12px; }
-  .hint { bottom: 12px; font-size: 10px; max-width: calc(100vw - 24px); white-space: normal; text-align: center; }
+  .hint { bottom: 112px; font-size: 10px; max-width: calc(100vw - 24px); white-space: normal; text-align: center; }
+
+  /* Walk HUD: one band under the topbar, badges below it, controls at the bottom. */
+  .walk-top { top: 148px; left: 12px; right: 12px; max-width: none; transform: none; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  .walk-top .chip { padding: 6px 10px; font-size: 11px; }
+  .walk-room-badge { top: 206px; left: 12px; padding: 7px 10px; }
+  .walk-room-name { font-size: 14px; }
+  .walk-minimap { top: 206px; right: 12px; transform: scale(0.75); transform-origin: top right; }
+  .walk-rooms-bar { left: auto; right: 12px; bottom: 12px; max-width: 46vw; justify-content: flex-end; }
+  .walk-hint { bottom: 150px; font-size: 10px; white-space: normal; width: min(320px, 78vw); text-align: center; }
   .joystick { display: block; }
-  .walk-hint { bottom: 150px; font-size: 10px; white-space: normal; width: min(320px, 80vw); text-align: center; }
+
+  #flatModal { justify-content: center; align-items: center; padding: 12px; }
+  #flatModal .modal-card { width: min(430px, 100%); max-height: 84vh; overflow-y: auto; }
+
+  /* Mobile compositor: no backdrop blur over the full-screen WebGL canvas. */
+  .sun-hud, .cta, .chip, .bhk-switcher, .walk-room-badge, .walk-minimap,
+  .walk-rooms-bar .chip, .walk-hint, .floor-panel, .amenities-panel,
+  .arrival-card, .hint, .modal-card, .sheet-toggle {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .sun-hud, .walk-room-badge, .walk-minimap, .bhk-switcher {
+    background: rgba(20, 18, 15, 0.9);
+  }
+  .walk-hint, .hint { background: rgba(20, 18, 15, 0.82); }
 }
 
-@media (max-width: 560px) {
-  .mode-tabs .chip { padding: 6px 10px; font-size: 10px; }
-  .floor-picker select { min-width: 70px; padding: 6px 26px 6px 10px; }
+@media (max-width: 600px) {
+  #topbar { padding: 8px 10px 10px; gap: 6px 10px; }
+  .brand-name { font-size: 16px; letter-spacing: 0.22em; }
   .brand-sub { display: none; }
-  .flat-grid { grid-template-columns: 1fr; }
-  .cta { padding: 8px 12px; }
+  .mode-tabs .chip { padding: 6px 8px; font-size: 10px; }
+  #mainNav button { padding: 5px 8px; font-size: 9px; letter-spacing: 0.12em; }
+  .floor-picker select { min-width: 70px; padding: 6px 26px 6px 10px; }
+
+  .sun-hud { width: 132px; padding: 8px 9px 6px; }
+  .sun-ticks { font-size: 8px; }
+  .cta { padding: 7px 9px; }
   .cta-small { display: none; }
+  .flat-grid { grid-template-columns: 1fr; }
+
+  .walk-top { top: 142px; }
+  #btnTheme, #btnLockCursor { display: none; }
+  .walk-room-badge { top: 196px; }
+  .walk-minimap { top: 196px; }
+  .walk-rooms-bar { display: none; }
+  .walk-hint { bottom: 148px; width: min(300px, 84vw); }
 }
 
 @media (prefers-reduced-motion: reduce) {
