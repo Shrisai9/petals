@@ -195,10 +195,10 @@ export function buildPlate(world, floorNo, { state, mat, FH, addBox, makeLabel, 
 }
 
 const BHK_META = {
-  '1BHK': { tag: '1BHK WALKTHROUGH · 610 SQ.FT', W: 8.8, D: 8.2, balcW: 3.2, balcD: 1.5, beds: 1 },
-  '1.5BHK': { tag: '1.5BHK WALKTHROUGH · 798 SQ.FT', W: 11.4, D: 9.2, balcW: 4.4, balcD: 1.8, beds: 1.5 },
-  '2BHK': { tag: '2BHK WALKTHROUGH · 1,015 SQ.FT', W: 13.2, D: 10.2, balcW: 5.2, balcD: 2.0, beds: 2 },
-  '3BHK': { tag: '3BHK PENTHOUSE · 1,459 SQ.FT', W: 15.8, D: 11.4, balcW: 9.4, balcD: 3.2, beds: 3 },
+  '1BHK': { tag: '1BHK WALKTHROUGH · 610 SQ.FT', W: 12.2, D: 11.4, balcW: 4.6, balcD: 2.2, beds: 1 },
+  '1.5BHK': { tag: '1.5BHK WALKTHROUGH · 798 SQ.FT', W: 15.6, D: 12.6, balcW: 6.2, balcD: 2.5, beds: 1.5 },
+  '2BHK': { tag: '2BHK WALKTHROUGH · 1,015 SQ.FT', W: 18.0, D: 14.0, balcW: 7.4, balcD: 2.8, beds: 2 },
+  '3BHK': { tag: '3BHK PENTHOUSE · 1,459 SQ.FT', W: 21.5, D: 15.6, balcW: 12.8, balcD: 4.4, beds: 3 },
 };
 
 function buildMinimapSvg(bhkType, hw, hd, balcCx, balcW, balcD) {
@@ -279,15 +279,19 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal, applyPbr =
   applyPbr(themeMats.rug, 'fabric', 3);
 
   // Cached GLB furniture is cloned per flat; missing assets keep the box fallback.
+  // Scale by the larger footprint axis so no model outgrows its room slot.
   const placeModel = (role, x, z, ry = 0, width = 1.2, y = 0) => {
     const src = models[role];
     if (!src || !src.userData.size) return false;
     const clone = src.clone(true);
     clone.traverse((o) => { if (o.isMesh) o.userData.sharedAsset = true; });
-    const scale = width / Math.max(0.001, src.userData.size.x);
+    const footprint = Math.max(src.userData.size.x, src.userData.size.z);
+    const scale = width / Math.max(0.001, footprint);
     clone.scale.setScalar(scale);
     clone.position.set(x, y, z);
     clone.rotation.y = ry;
+    clone.name = `${role}-model`;
+    clone.userData.modelSize = { x: src.userData.size.x * scale, z: src.userData.size.z * scale };
     interior.add(clone);
     return true;
   };
@@ -398,12 +402,30 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal, applyPbr =
   }
   furn(0.45, 0.28, 0.18, themeMats.accent, tvX - 0.6, 0.48, northZ + 1.35, 0.2);
   furn(0.45, 0.28, 0.18, themeMats.accent, tvX + 0.6, 0.48, northZ + 1.35, -0.2);
-  furn(1.4, 0.34, 0.8, themeMats.stone, tvX, 0.17, northZ + 2.55);
-  furn(2.3, 0.42, 0.36, themeMats.wood, tvX, 0.21, northZ + 0.24);
-  for (let i = 0; i < 14; i++) {
-    furn(0.08, 2.55, 0.06, themeMats.wood, tvX - 1.05 + i * 0.16, 1.35, northZ + 0.11);
+
+  // Contemporary low-profile L-sofa chaise with a cushioned return.
+  furn(1.0, 0.3, 2.1, themeMats.sofa, tvX - sofaW / 2 - 0.55, 0.15, northZ + 1.95);
+  furn(1.0, 0.1, 2.1, themeMats.accent, tvX - sofaW / 2 - 0.55, 0.35, northZ + 1.95);
+  furn(0.45, 0.32, 0.45, themeMats.accent, tvX - sofaW / 2 - 0.55, 0.48, northZ + 1.1);
+
+  // Travertine coffee table on slim metal legs, with a lower oak shelf.
+  furn(1.65, 0.05, 0.95, themeMats.stone, tvX, 0.43, northZ + 2.65);
+  for (const [lx, lz] of [[-0.7, -0.35], [0.7, -0.35], [-0.7, 0.35], [0.7, 0.35]]) {
+    furn(0.05, 0.41, 0.05, themeMats.metal, tvX + lx, 0.2, northZ + 2.65 + lz);
   }
-  furn(1.65, 0.92, 0.05, themeMats.screen, tvX, 1.38, northZ + 0.16);
+  furn(1.35, 0.035, 0.65, themeMats.wood, tvX, 0.12, northZ + 2.65);
+  furn(0.35, 0.18, 0.22, themeMats.accent, tvX - 0.35, 0.55, northZ + 2.65);
+  furn(0.18, 0.26, 0.18, themeMats.stone, tvX + 0.45, 0.58, northZ + 2.65);
+
+  // Sleek media wall: oak slats, floating console and a large screen.
+  for (let i = 0; i < 20; i++) {
+    furn(0.09, 2.55, 0.05, themeMats.wood, tvX - 1.52 + i * 0.16, 1.35, northZ + 0.12);
+  }
+  furn(3.0, 0.34, 0.44, themeMats.wood, tvX, 0.42, northZ + 0.32);
+  furn(2.8, 0.05, 0.38, themeMats.stone, tvX, 0.61, northZ + 0.32);
+  furn(0.35, 0.26, 0.24, themeMats.metal, tvX - 1.05, 0.76, northZ + 0.34);
+  furn(0.18, 0.3, 0.18, themeMats.accent, tvX + 1.0, 0.78, northZ + 0.34);
+  furn(2.15, 1.18, 0.05, themeMats.screen, tvX, 1.66, northZ + 0.2);
 
   // Standing floor lamp + Framed wall painting
   furn(0.28, 0.04, 0.28, themeMats.metal, tvX - sofaW / 2 - 0.35, 0.02, northZ + 0.9);
@@ -433,13 +455,19 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal, applyPbr =
     furn(0.38, 0.62, 0.38, themeMats.sofa, 1.8, 0.31, -0.6);
     furn(0.38, 0.62, 0.38, themeMats.sofa, 2.6, 0.31, -0.6);
   } else {
-    const tW = bhkType === '3BHK' ? 2.1 : 1.4;
-    furn(tW, 0.06, 0.95, themeMats.stone, dinX, 0.76, -2.2);
-    furn(0.16, 0.74, 0.16, themeMats.wood, dinX, 0.37, -2.2);
-    for (const [dx, dz] of [[-0.85, 0], [0.85, 0], [0, -0.62], [0, 0.62]]) {
-      furn(0.4, 0.44, 0.4, themeMats.sofa, dinX + dx, 0.22, -2.2 + dz);
+    const tW = bhkType === '3BHK' ? 2.6 : bhkType === '2BHK' ? 2.1 : 1.7;
+    furn(tW, 0.07, 1.0, themeMats.stone, dinX, 0.75, -2.2);
+    furn(0.14, 0.72, 0.14, themeMats.metal, dinX - tW * 0.28, 0.36, -2.2);
+    furn(0.14, 0.72, 0.14, themeMats.metal, dinX + tW * 0.28, 0.36, -2.2);
+    for (const [dx, dz] of [[-tW * 0.3, -0.72], [tW * 0.3, -0.72], [-tW * 0.3, 0.72], [tW * 0.3, 0.72]]) {
+      const face = dz > 0 ? 0.2 : -0.2;
+      furn(0.44, 0.07, 0.44, themeMats.accent, dinX + dx, 0.45, -2.2 + dz);
+      furn(0.44, 0.46, 0.07, themeMats.accent, dinX + dx, 0.68, -2.2 + dz + face);
+      for (const [ox, oz] of [[-0.17, -0.17], [0.17, -0.17], [-0.17, 0.17], [0.17, 0.17]]) {
+        furn(0.03, 0.42, 0.03, themeMats.wood, dinX + dx + ox, 0.21, -2.2 + dz + oz);
+      }
     }
-    placeModel('dining', dinX - 1.05, -2.2, Math.PI / 2, 0.55);
+    placeModel('dining', dinX - 1.25, -2.2, Math.PI / 2, 0.55);
   }
 
   // Modular Kitchen (Mirrored to East in 1.5BHK, West in 2BHK/3BHK, Island in 3BHK)
@@ -454,18 +482,41 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal, applyPbr =
     furn(1.8, 0.9, 0.85, themeMats.stone, kX + 2.2, 0.45, northZ + 2.3);
   }
 
-  // Master Bedroom (South-West)
-  const mbX = -hw + 2.0;
-  const mbZ = hd - 1.9;
-  if (!placeModel('bed', mbX, mbZ + 0.35, 0, 2.2)) {
-    furn(1.85, 0.48, 2.1, themeMats.bed, mbX, 0.24, mbZ);
-    furn(1.95, 1.12, 0.16, themeMats.wood, mbX, 0.56, hd - 0.62);
+  // Modern island / breakfast counter (the compact 1BHK keeps its bar).
+  if (bhkType !== '1BHK') {
+    const islandX = kX - kDir * 1.35;
+    furn(2.3, 0.9, 0.85, themeMats.kitchen, islandX, 0.45, northZ + 3.5);
+    furn(2.5, 0.06, 1.0, themeMats.stone, islandX, 0.93, northZ + 3.5);
+    furn(0.42, 0.05, 0.34, themeMats.metal, islandX - 0.75, 0.97, northZ + 3.5);
+    furn(0.42, 0.05, 0.34, themeMats.metal, islandX + 0.75, 0.97, northZ + 3.5);
+    for (const sx of [-0.7, 0.7]) {
+      furn(0.38, 0.55, 0.38, themeMats.sofa, islandX + sx, 0.28, northZ + 4.2);
+      furn(0.38, 0.08, 0.38, themeMats.accent, islandX + sx, 0.58, northZ + 4.2);
+    }
   }
-  furn(0.65, 0.12, 0.36, themeMats.ceiling, mbX - 0.45, 0.53, hd - 1.0);
-  furn(0.65, 0.12, 0.36, themeMats.ceiling, mbX + 0.45, 0.53, hd - 1.0);
-  furn(0.48, 0.5, 0.48, themeMats.wood, mbX - 1.25, 0.25, mbZ);
-  furn(0.48, 0.5, 0.48, themeMats.wood, mbX + 1.25, 0.25, mbZ);
-  furn(0.54, 2.2, 1.9, themeMats.wood, -2.15, 1.1, hd - 1.4);
+
+  // Master Bedroom (South-West): a real king-size footprint with walking clearance.
+  const mbX = -hw + 2.4;
+  const mbZ = hd - 2.6;
+  if (!placeModel('bed', mbX, mbZ, 0, 1.9)) {
+    furn(1.9, 0.46, 2.1, themeMats.bed, mbX, 0.23, mbZ);
+    furn(2.0, 1.05, 0.14, themeMats.wood, mbX, 0.52, mbZ - 1.05);
+  }
+  // Floating headboard panel + integrated reading lights.
+  furn(2.3, 1.35, 0.1, themeMats.wood, mbX, 1.35, mbZ - 1.15);
+  furn(2.1, 0.05, 0.06, themeMats.accent, mbX, 1.5, mbZ - 1.09);
+  furn(0.35, 0.05, 0.25, themeMats.lamp, mbX - 0.6, 1.7, mbZ - 1.05);
+  furn(0.35, 0.05, 0.25, themeMats.lamp, mbX + 0.6, 1.7, mbZ - 1.05);
+  furn(0.62, 0.1, 0.4, themeMats.ceiling, mbX - 0.5, 0.53, mbZ + 1.1);
+  furn(0.62, 0.1, 0.4, themeMats.ceiling, mbX + 0.5, 0.53, mbZ + 1.1);
+  furn(0.5, 0.48, 0.5, themeMats.wood, mbX - 1.45, 0.24, mbZ + 0.6);
+  furn(0.5, 0.48, 0.5, themeMats.wood, mbX + 1.45, 0.24, mbZ + 0.6);
+  furn(0.1, 0.32, 0.1, themeMats.accent, mbX - 1.45, 0.64, mbZ + 0.6);
+  furn(0.1, 0.32, 0.1, themeMats.accent, mbX + 1.45, 0.64, mbZ + 0.6);
+  // Full-height handleless wardrobe with a warm reveal.
+  furn(0.62, 2.45, 2.8, themeMats.wood, -2.4, 1.22, hd - 1.9);
+  furn(0.64, 0.03, 2.6, themeMats.accent, -2.4, 1.55, hd - 1.9);
+  furn(0.64, 0.03, 2.6, themeMats.accent, -2.4, 0.9, hd - 1.9);
 
   // 1.5BHK Study / 2BHK Bedroom 2 (with Study Desk & Laptop matching screenshot)
   if (cfg.beds >= 1.5) {
@@ -489,10 +540,14 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal, applyPbr =
   furn(0.85, 0.16, 0.5, themeMats.stone, bathX + 0.6, 0.82, divZ + 0.5);
   furn(1.2, 1.9, 0.05, themeMats.glass, bathX, 0.95, divZ + 2.0);
 
-  // Balcony / Terrace Seating & Plants
-  furn(0.62, 0.45, 0.62, themeMats.wood, balcCx + 1.1, 0.22, hd + cfg.balcD * 0.55);
-  furn(0.62, 0.45, 0.62, themeMats.wood, balcCx - 0.9, 0.22, hd + cfg.balcD * 0.55);
-  furn(0.46, 0.45, 0.46, themeMats.accent, balcCx - cfg.balcW * 0.38, 0.22, hd + cfg.balcD * 0.65);
+  // Balcony / Terrace: contemporary lounge seating with a stone side table.
+  for (const bx of [balcCx - 1.25, balcCx + 1.25]) {
+    furn(0.72, 0.34, 0.72, themeMats.wood, bx, 0.17, hd + cfg.balcD * 0.55);
+    furn(0.72, 0.12, 0.72, themeMats.accent, bx, 0.4, hd + cfg.balcD * 0.55);
+    furn(0.72, 0.5, 0.1, themeMats.accent, bx, 0.62, hd + cfg.balcD * 0.55 + 0.31);
+  }
+  furn(0.52, 0.44, 0.52, themeMats.stone, balcCx, 0.22, hd + cfg.balcD * 0.78);
+  furn(0.34, 0.2, 0.26, themeMats.accent, balcCx, 0.54, hd + cfg.balcD * 0.78);
   if (!placeModel('plant', balcCx - cfg.balcW * 0.38, hd + cfg.balcD * 0.65, 0, 0.7)) {
     furn(0.58, 0.9, 0.58, themeMats.leaf, balcCx - cfg.balcW * 0.38, 0.9, hd + cfg.balcD * 0.65);
   }
@@ -503,6 +558,12 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal, applyPbr =
       furn(0.14, 0.12, cfg.balcD, themeMats.wood, balcCx - 3.6 + i * 1.45, WALL_H - 0.1, hd + cfg.balcD / 2);
     }
   }
+
+  // Recessed cove lighting: slim warm strips tucked at the ceiling edge.
+  furn(cfg.W - 1.2, 0.035, 0.07, themeMats.lamp, 0, WALL_H - 0.05, -hd + 0.35);
+  furn(cfg.W - 1.2, 0.035, 0.07, themeMats.lamp, 0, WALL_H - 0.05, hd - 0.35);
+  furn(0.07, 0.035, cfg.D - 1.2, themeMats.lamp, -hw + 0.35, WALL_H - 0.05, 0);
+  furn(0.07, 0.035, cfg.D - 1.2, themeMats.lamp, hw - 0.35, WALL_H - 0.05, 0);
 
   // Bright Ceiling Lights
   const lampSpots = [[tvX, northZ + 2.3], [dinX, -2.3], [kX + 1.0, northZ + 2.0], [mbX, mbZ], [balcCx, hd + 1.0]];
@@ -516,7 +577,7 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal, applyPbr =
     world.interiorLights.push(pt);
   }
 
-  // Room Hotspots
+  // Room Hotspots: invisible click targets only (no floor spots or orbs).
   const hotspotData = [
     { key: 'living', x: tvX, y: 1.5, z: northZ + 2.5 },
     { key: 'kitchen', x: kX + 1.1, y: 1.5, z: northZ + 2.0 },
@@ -524,18 +585,14 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal, applyPbr =
     { key: 'balcony', x: balcCx, y: 1.5, z: hd + cfg.balcD * 0.55 },
   ];
   for (const h of hotspotData) {
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.18, 0.26, 24),
-      new THREE.MeshBasicMaterial({ color: 0xc9a97a, side: THREE.DoubleSide })
+    const hit = new THREE.Mesh(
+      new THREE.SphereGeometry(0.3, 8, 6),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
     );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(h.x, 0.04, h.z);
-    interior.add(ring);
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffe4b5 }));
-    orb.position.set(h.x, h.y, h.z);
-    orb.userData.room = h.key;
-    interior.add(orb);
-    world.hotspots.push(orb);
+    hit.position.set(h.x, h.y, h.z);
+    hit.userData.room = h.key;
+    interior.add(hit);
+    world.hotspots.push(hit);
   }
 
   world.rooms = {
@@ -569,6 +626,7 @@ export function buildInterior(world, { WALL_H, addBox, openRoomModal, applyPbr =
     keys: new Set(),
     joyX: 0,
     joyY: 0,
+    vel: new THREE.Vector2(),
   };
 }
 

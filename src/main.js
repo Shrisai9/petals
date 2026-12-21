@@ -20,9 +20,19 @@ const lerp = THREE.MathUtils.lerp;
 const clamp = THREE.MathUtils.clamp;
 
 // Phones and small/coarse-pointer screens take the lightweight render path:
-// no N8AO pass, no bloom, cheaper pixel ratio, so they stay near 60 FPS.
+// cheaper pixel ratio and shadow maps so they stay near 60 FPS.
 const LOW_POWER = typeof window !== 'undefined' &&
   (window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 720);
+
+// N8AO + bloom are strictly opt-in (?postfx=1). The default path renders the
+// scene directly, which keeps laptop integrated GPUs smooth during motion.
+const ENABLE_POSTFX = (() => {
+  try {
+    return new URLSearchParams(window.location.search).get('postfx') === '1';
+  } catch (e) {
+    return false;
+  }
+})();
 
 const state = {
   units: [],
@@ -53,7 +63,7 @@ async function init() {
   await Promise.all([loadPbrAssets(), loadFurnitureModels()]);
   createMaterials();
   const world = createWorld();
-  document.documentElement.dataset.renderPath = LOW_POWER ? 'fast' : 'full';
+  document.documentElement.dataset.renderPath = world.composer ? 'postfx' : (LOW_POWER ? 'fast' : 'direct');
   document.documentElement.dataset.postfx = world.composer ? 'n8ao+bloom+smaa+aces' : 'off';
   window.__world = world;
   buildGrounds(world, mat, { addBox, makeSignTexture, applyPbr });
@@ -75,11 +85,12 @@ async function init() {
 function createWorld() {
   const canvas = $('#scene');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW_POWER, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, LOW_POWER ? 1.25 : 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, LOW_POWER ? 1.2 : 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  // Desktop tone maps inside the post-processing chain; the fast path keeps three's own.
-  renderer.toneMapping = LOW_POWER ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+  // The default fast path keeps three's own ACES tone mapping; the opt-in
+  // post-processing chain tone maps inside the composer instead.
+  renderer.toneMapping = (!LOW_POWER && ENABLE_POSTFX) ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -131,7 +142,17 @@ function createWorld() {
   scene.add(sun.target);
 
   const world = { canvas, renderer, scene, camera, controls, hemi, sun, lowPower: LOW_POWER };
-  if (!LOW_POWER) createComposer(world);
+  // Invisible ground plane used to reject floor picks that are really aimed at
+  // the ground under the open stilt area.
+  const groundProxy = new THREE.Mesh(
+    new THREE.PlaneGeometry(600, 600),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  groundProxy.rotation.x = -Math.PI / 2;
+  groundProxy.position.y = 0.02;
+  groundProxy.updateMatrixWorld();
+  world.groundProxy = groundProxy;
+  if (ENABLE_POSTFX && !LOW_POWER) createComposer(world);
   return world;
 }
 
@@ -729,7 +750,21 @@ function setMode(mode, { immediate = false } = {}) {
 
 function cutawayCam(world) {
   const y = (state.selectedFloor - 1) * FH;
-  return new THREE.Vector3(18, y + 17, 30);
+  const tgt = cutawayTarget(world);
+  // Keep the horizontal viewing angle the user already has: only the height and
+  // the framing target move when entering Cutaway or changing floors.
+  let dx = world.camera.position.x - world.controls.target.x;
+  let dz = world.camera.position.z - world.controls.target.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-3) {
+    dx = 18;
+    dz = 30;
+  } else {
+    const dist = clamp(len, 20, 60);
+    dx = (dx / len) * dist;
+    dz = (dz / len) * dist;
+  }
+  return new THREE.Vector3(tgt.x + dx, y + 17, tgt.z + dz);
 }
 
 function cutawayTarget(world) {
@@ -758,7 +793,8 @@ function updateTween(world, dt) {
   if (!tw) return;
   tw.t += dt / tw.dur;
   const p = Math.min(tw.t, 1);
-  const k = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+  // Smootherstep: zero velocity and acceleration at both ends, so fly-ins glide.
+  const k = p * p * p * (p * (p * 6 - 15) + 10);
   world.camera.position.lerpVectors(tw.from, tw.to, k);
   world.controls.target.lerpVectors(tw.fromT, tw.toT, k);
   world.camera.lookAt(world.controls.target);
@@ -793,6 +829,25 @@ function updateLiftAnim(world, dt) {
 /* Canvas input                                                       */
 /* ------------------------------------------------------------------ */
 
+// A floor pick is only valid when the visible geometry under the cursor really
+// belongs to that floor; ground, podium and stilt hits are rejected.
+function pickFloorHit(world, raycaster) {
+  const targets = [];
+  if (world.floorSolidMeshes) {
+    for (const list of Object.values(world.floorSolidMeshes)) targets.push(...list);
+  }
+  if (world.groundProxy) targets.push(world.groundProxy);
+  if (!targets.length) return null;
+  const hits = raycaster.intersectObjects(targets, false);
+  if (!hits.length) return null;
+  const first = hits[0];
+  const floor = first.object.userData && first.object.userData.floor;
+  if (!floor) return null;
+  // Never treat the stilt parking / podium base as the first residential floor.
+  if (floor === 1 && first.point.y < FH * 0.6) return null;
+  return first;
+}
+
 function setupCanvasInputs(world) {
   const canvas = world.canvas;
   const raycaster = new THREE.Raycaster();
@@ -813,6 +868,36 @@ function setupCanvasInputs(world) {
     if (state.mode === 'walk' && document.pointerLockElement !== canvas) canvas.setPointerCapture(e.pointerId);
   });
 
+  // Floor hover picking is throttled to one raycast per frame so the merged
+  // tower geometry never costs more than a few ms during motion.
+  let hoverPending = null;
+  let hoverRaf = 0;
+  const runHoverPick = () => {
+    hoverRaf = 0;
+    const e = hoverPending;
+    hoverPending = null;
+    const tooltip = $('#tooltip');
+    if (!e || state.mode !== 'tower') {
+      if (tooltip) tooltip.hidden = true;
+      return;
+    }
+    setPointer(e);
+    raycaster.setFromCamera(pointer, world.camera);
+    const hit = pickFloorHit(world, raycaster);
+    if (hit) {
+      const f = hit.object.userData.floor;
+      const n = state.units.filter((u) => u.floor === f).length;
+      tooltip.hidden = false;
+      tooltip.innerHTML = `Floor <strong>${f}</strong> · ${n} residences available`;
+      tooltip.style.left = `${e.clientX}px`;
+      tooltip.style.top = `${e.clientY}px`;
+      canvas.style.cursor = 'pointer';
+    } else {
+      tooltip.hidden = true;
+      canvas.style.cursor = '';
+    }
+  };
+
   canvas.addEventListener('pointermove', (e) => {
     if (state.mode === 'walk') {
       if (document.pointerLockElement === canvas) {
@@ -831,22 +916,8 @@ function setupCanvasInputs(world) {
       $('#tooltip').hidden = true;
       return;
     }
-    setPointer(e);
-    raycaster.setFromCamera(pointer, world.camera);
-    const hit = raycaster.intersectObjects(world.floorHitMeshes, false)[0];
-    const tooltip = $('#tooltip');
-    if (hit) {
-      const f = hit.object.userData.floor;
-      const n = state.units.filter((u) => u.floor === f).length;
-      tooltip.hidden = false;
-      tooltip.innerHTML = `Floor <strong>${f}</strong> · ${n} residences available`;
-      tooltip.style.left = `${e.clientX}px`;
-      tooltip.style.top = `${e.clientY}px`;
-      canvas.style.cursor = 'pointer';
-    } else {
-      tooltip.hidden = true;
-      canvas.style.cursor = '';
-    }
+    hoverPending = e;
+    if (!hoverRaf) hoverRaf = requestAnimationFrame(runHoverPick);
   });
 
   canvas.addEventListener('pointerup', (e) => {
@@ -858,7 +929,7 @@ function setupCanvasInputs(world) {
     raycaster.setFromCamera(pointer, world.camera);
 
     if (state.mode === 'tower') {
-      const hit = raycaster.intersectObjects(world.floorHitMeshes, false)[0];
+      const hit = pickFloorHit(world, raycaster);
       if (hit) {
         state.selectedFloor = hit.object.userData.floor;
         state.selectedUnit = null;
@@ -1021,15 +1092,24 @@ function updateWalk(world, dt) {
     str /= len;
   }
   const speed = 2.7;
-  if (fwd || str) {
-    const s = Math.sin(w.yaw);
-    const c = Math.cos(w.yaw);
-    const dx = (-s * fwd + c * str) * speed * dt;
-    const dz = (-c * fwd - s * str) * speed * dt;
+  if (!w.vel) w.vel = new THREE.Vector2();
+  const s = Math.sin(w.yaw);
+  const c = Math.cos(w.yaw);
+  const desiredX = (-s * fwd + c * str) * speed;
+  const desiredZ = (-c * fwd - s * str) * speed;
+  // Damped velocity gives smooth acceleration/deceleration while walking.
+  const smooth = 1 - Math.exp(-dt * 9);
+  w.vel.x += (desiredX - w.vel.x) * smooth;
+  w.vel.y += (desiredZ - w.vel.y) * smooth;
+  const dx = w.vel.x * dt;
+  const dz = w.vel.y * dt;
+  if (Math.abs(dx) > 1e-5) {
     const nx = w.pos.x + dx;
-    if (!collides(world, nx, w.pos.z)) w.pos.x = nx;
+    if (!collides(world, nx, w.pos.z)) w.pos.x = nx; else w.vel.x = 0;
+  }
+  if (Math.abs(dz) > 1e-5) {
     const nz = w.pos.z + dz;
-    if (!collides(world, w.pos.x, nz)) w.pos.z = nz;
+    if (!collides(world, w.pos.x, nz)) w.pos.z = nz; else w.vel.y = 0;
   }
   const baseY = world.interior ? world.interior.position.y : 0;
   world.camera.position.set(w.pos.x, baseY + 1.55, w.pos.z);
@@ -1189,7 +1269,9 @@ function animate(world) {
     if (world.tween) {
       updateTween(world, dt);
     } else if (state.mode === 'tower' && world.introProgress < 1) {
-      world.introProgress = lerp(world.introProgress, world.introTarget ?? 0, Math.min(1, dt * 7.5));
+      // Frame-rate independent damping instead of a raw lerp.
+      const k = 1 - Math.exp(-dt * 7.5);
+      world.introProgress = lerp(world.introProgress, world.introTarget ?? 0, Math.min(1, k));
       applyIntroPose(world, world.introProgress);
       if (world.introProgress >= 0.985 && (world.introTarget ?? 0) >= 0.985) {
         world.introProgress = 1;

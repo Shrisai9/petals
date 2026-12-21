@@ -709,14 +709,29 @@ export function buildTower(world, mat, { FH = 3.2, FLOOR_COUNT = 12, Parts, addB
 
     parts.build(g);
 
+    // Floor 1's pick box starts above the stilt podium, so the ground and the
+    // parking base are not mistaken for the first residential floor.
+    const hitH = f === 1 ? FH * 0.42 : FH;
     const hit = new THREE.Mesh(
-      new THREE.BoxGeometry(34, FH, 23),
+      new THREE.BoxGeometry(34, hitH, 23),
       new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
     );
-    hit.position.y = FH / 2;
+    hit.position.y = f === 1 ? FH - hitH / 2 : FH / 2;
     hit.userData.floor = f;
     g.add(hit);
     world.floorHitMeshes.push(hit);
+
+    // Real tower meshes per floor, tagged so a pointer hit can be verified
+    // against the geometry the user actually sees (not just the pick box).
+    if (!world.floorSolidMeshes) world.floorSolidMeshes = {};
+    const solids = [];
+    g.traverse((o) => {
+      if (o.isMesh && o !== hit) {
+        o.userData.floor = f;
+        solids.push(o);
+      }
+    });
+    world.floorSolidMeshes[f] = solids;
 
     tower.add(g);
     world.floorGroups.push(g);
